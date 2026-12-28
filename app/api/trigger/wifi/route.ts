@@ -1,5 +1,6 @@
-﻿import { redis } from "@/lib/redis";
+import { redis } from "@/lib/redis";
 import { NextResponse } from "next/server";
+import { claveValida } from "@/lib/auth";
 import type { Song, Command } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -7,7 +8,7 @@ export async function GET(request: Request) {
   const key = searchParams.get("key");
   const mode = searchParams.get("mode") ?? "shuffle";
 
-  if (key !== process.env.API_SECRET?.trim()) {
+  if (!claveValida(key)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

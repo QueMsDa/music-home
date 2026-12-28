@@ -2,6 +2,7 @@ import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { parseBuffer } from "music-metadata";
 import { redis } from "@/lib/redis";
 import { NextResponse } from "next/server";
+import { claveValida } from "@/lib/auth";
 import type { Song } from "@/lib/types";
 
 async function extractTags(
@@ -33,7 +34,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     const json = await handleUpload({
       body,
       request,
-      onBeforeGenerateToken: async () => ({
+      onBeforeGenerateToken: async (_pathname, clientPayload) => {
+        if (!claveValida(clientPayload)) throw new Error("Unauthorized");
+        return {
         allowedContentTypes: [
           "audio/mpeg",
           "audio/flac",
@@ -44,7 +47,8 @@ export async function POST(request: Request): Promise<NextResponse> {
           "audio/aac",
         ],
         maximumSizeInBytes: 200 * 1024 * 1024,
-      }),
+        };
+      },
       onUploadCompleted: async ({ blob }) => {
         const rawName = blob.pathname.split("/").pop() ?? "Desconocido";
         const fallbackTitle = rawName

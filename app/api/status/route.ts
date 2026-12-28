@@ -1,10 +1,11 @@
 import { redis } from "@/lib/redis";
 import { NextResponse } from "next/server";
+import { claveValida } from "@/lib/auth";
 
 // Bridge calls POST every 10 s to signal it's alive
 export async function POST(request: Request) {
   const apiKey = request.headers.get("x-api-key");
-  if (apiKey !== process.env.API_SECRET?.trim()) {
+  if (!claveValida(apiKey)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await redis.set("bridge_status", Date.now());
