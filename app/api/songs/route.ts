@@ -1,15 +1,20 @@
-﻿import { redis } from "@/lib/redis";
+import { redis } from "@/lib/redis";
 import { NextResponse } from "next/server";
+import { claveValida } from "@/lib/auth";
 import type { Song } from "@/lib/types";
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (!claveValida(request.headers.get("x-api-key"))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const songs = (await redis.get<Song[]>("songs")) ?? [];
   return NextResponse.json(songs);
 }
 
 export async function POST(request: Request) {
   const apiKey = request.headers.get("x-api-key");
-  if (apiKey !== process.env.API_SECRET?.trim()) {
+  if (!claveValida(apiKey)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -26,7 +31,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   const apiKey = request.headers.get("x-api-key");
-  if (apiKey !== process.env.API_SECRET?.trim()) {
+  if (!claveValida(apiKey)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

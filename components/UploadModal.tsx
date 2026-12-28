@@ -3,6 +3,7 @@
 import { upload } from "@vercel/blob/client";
 import { useState, useRef } from "react";
 import type { Song } from "@/lib/types";
+import { leerClave } from "@/lib/clave";
 
 interface Props {
   onClose: () => void;
@@ -31,18 +32,23 @@ export default function UploadModal({ onClose, onUploaded }: Props) {
         const blob = await upload(file.name, file, {
           access: "public",
           handleUploadUrl: "/api/upload",
+          clientPayload: leerClave(),
           onUploadProgress: ({ percentage }) => {
             setProgress((p) => ({ ...p, [file.name]: percentage }));
           },
         });
 
         // Fetch updated songs list to get the new song
-        const res = await fetch("/api/songs");
+        const res = await fetch("/api/songs", {
+          headers: { "x-api-key": leerClave() },
+        });
+        if (!res.ok) throw new Error(`La lista respondió ${res.status}`);
         const songs: Song[] = await res.json();
         const newest = songs.find((s) => s.url === blob.url);
         if (newest) onUploaded(newest);
       } catch (err) {
         console.error("Error subiendo", file.name, err);
+        alert(`No se pudo subir "${file.name}".`);
       }
     }
 

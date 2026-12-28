@@ -4,9 +4,10 @@ import { useEffect, useState, useCallback } from "react";
 import Player from "@/components/Player";
 import Library from "@/components/Library";
 import UploadModal from "@/components/UploadModal";
+import ClaveForm from "@/components/ClaveForm";
+import { leerClave, guardarClave, borrarClave } from "@/lib/clave";
 import type { Song } from "@/lib/types";
 
-const API_SECRET = process.env.NEXT_PUBLIC_API_SECRET!;
 
 export default function Home() {
   const [songs, setSongs] = useState<Song[]>([]);
@@ -16,15 +17,32 @@ export default function Home() {
   const [castActive, setCastActive] = useState(false);
   const [castReady, setCastReady] = useState(false);
   const [search, setSearch] = useState("");
+  const [conClave, setConClave] = useState(false);
+  const [aviso, setAviso] = useState("");
 
   const fetchSongs = useCallback(async () => {
-    const res = await fetch("/api/songs");
-    const data: Song[] = await res.json();
-    setSongs(data);
+    const res = await fetch("/api/songs", {
+      headers: { "x-api-key": leerClave() },
+    }).catch(() => null);
+
+    if (res?.ok) {
+      setSongs(await res.json());
+      setAviso("");
+      setConClave(true);
+      return;
+    }
+    if (res?.status === 401) borrarClave();
+    setConClave(false);
+    setAviso(res?.status === 401 ? "Clave incorrecta." : "No se pudo cargar la biblioteca. Intenta más tarde.");
   }, []);
 
+  const entrar = async (clave: string) => {
+    guardarClave(clave);
+    await fetchSongs();
+  };
+
   useEffect(() => {
-    fetchSongs();
+    if (leerClave()) fetchSongs();
     setCastReady(true); // bridge handles casting, always show button
   }, [fetchSongs]);
 
@@ -48,7 +66,7 @@ export default function Home() {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-api-key": API_SECRET,
+        "x-api-key": leerClave(),
       },
       body: JSON.stringify({
         action: "play",
@@ -83,7 +101,7 @@ export default function Home() {
       method: "DELETE",
       headers: {
         "Content-Type": "application/json",
-        "x-api-key": API_SECRET,
+        "x-api-key": leerClave(),
       },
       body: JSON.stringify({ id: song.id }),
     });
@@ -115,7 +133,8 @@ export default function Home() {
           <span className="text-muted text-sm">{songs.length} canciones</span>
           <button
             onClick={() => setShowUpload(true)}
-            className="bg-accent text-black font-semibold px-4 py-2 rounded-lg hover:bg-green-400 transition-colors text-sm"
+            disabled={!conClave}
+            className="bg-accent text-black font-semibold px-4 py-2 rounded-lg hover:bg-green-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-sm"
           >
             + Subir música
           </button>
@@ -130,14 +149,18 @@ export default function Home() {
       </div>
 
       {/* Library */}
-      <Library
-        songs={filtered}
-        currentSong={currentSong}
-        onPlay={play}
-        onCast={cast}
-        onDelete={deleteSong}
-        castReady={castReady}
-      />
+      {conClave ? (
+        <Library
+          songs={filtered}
+          currentSong={currentSong}
+          onPlay={play}
+          onCast={cast}
+          onDelete={deleteSong}
+          castReady={castReady}
+        />
+      ) : (
+        <ClaveForm aviso={aviso} onClave={entrar} />
+      )}
 
       {/* Player */}
       <Player

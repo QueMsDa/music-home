@@ -1,6 +1,7 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { redis } from "@/lib/redis";
 import { NextResponse } from "next/server";
+import { claveValida } from "@/lib/auth";
 import type { Song } from "@/lib/types";
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -10,7 +11,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const json = await handleUpload({
       body,
       request,
-      onBeforeGenerateToken: async () => {
+      onBeforeGenerateToken: async (_pathname, clientPayload) => {
+        if (!claveValida(clientPayload)) throw new Error("Unauthorized");
         return {
           allowedContentTypes: [
             "audio/mpeg",
