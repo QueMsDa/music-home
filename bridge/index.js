@@ -7,6 +7,7 @@ const VERCEL_URL = process.env.NEXT_PUBLIC_APP_URL;
 const API_SECRET = process.env.API_SECRET;
 const GOOGLE_HOME_IP = process.env.GOOGLE_HOME_IP;
 const POLL_INTERVAL = 2000;
+const PING_INTERVAL = 10000;
 
 if (!VERCEL_URL || !API_SECRET || !GOOGLE_HOME_IP) {
   console.error("Faltan variables de entorno: NEXT_PUBLIC_APP_URL, API_SECRET, GOOGLE_HOME_IP");
@@ -20,6 +21,52 @@ let castPlayer = null;
 // Cola de reproducción local
 let localQueue = [];
 let localQueueIndex = 0;
+
+// ─── API helpers ──────────────────────────────────────────────────────────────
+
+function apiHeaders() {
+  return { "Content-Type": "application/json", "x-api-key": API_SECRET };
+}
+
+async function saveQueueState() {
+  if (localQueue.length === 0) return;
+  try {
+    await fetch(`${VERCEL_URL}/api/state`, {
+      method: "POST",
+      headers: apiHeaders(),
+      body: JSON.stringify({ queue: localQueue, queueIndex: localQueueIndex }),
+    });
+  } catch {
+    // Non-critical — ignore network errors
+  }
+}
+
+async function pingStatus() {
+  try {
+    await fetch(`${VERCEL_URL}/api/status`, {
+      method: "POST",
+      headers: apiHeaders(),
+    });
+  } catch {
+    // Non-critical
+  }
+}
+
+async function restoreQueueState() {
+  try {
+    const res = await fetch(`${VERCEL_URL}/api/state?key=${API_SECRET}`);
+    if (!res.ok) return;
+    const state = await res.json();
+    if (!state || !state.queue?.length) return;
+    localQueue = state.queue;
+    localQueueIndex = state.queueIndex ?? 0;
+    const song = localQueue[localQueueIndex];
+    console.log(`[Bridge] Retomando cola guardada: ${song.title} (${localQueueIndex + 1}/${localQueue.length})`);
+    await castSong(song.url, song.title, song.artist);
+  } catch {
+    // No saved state or error — start fresh
+  }
+}
 
 // ─── Cast helpers ─────────────────────────────────────────────────────────────
 
@@ -35,7 +82,6 @@ async function connectCast() {
         if (err) return reject(err);
         castPlayer = player;
 
-        // Cuando termina una canción, reproduce la siguiente de la cola
         player.on("status", (status) => {
           if (status.idleReason === "FINISHED" && localQueue.length > 0) {
             playNext();
@@ -109,6 +155,7 @@ async function playNext() {
   const song = localQueue[localQueueIndex];
   console.log(`[Bridge] Siguiente: ${song.title}`);
   await castSong(song.url, song.title, song.artist);
+  await saveQueueState();
 }
 
 // ─── Polling ──────────────────────────────────────────────────────────────────
@@ -135,12 +182,12 @@ async function poll() {
         break;
 
       case "play_queue":
-        // Cola completa recibida (desde trigger WiFi o web app)
         if (command.queue && command.queue.length > 0) {
           localQueue = command.queue;
           localQueueIndex = command.queueIndex ?? 0;
           const song = localQueue[localQueueIndex];
           await castSong(song.url, song.title, song.artist);
+          await saveQueueState();
         }
         break;
 
@@ -150,6 +197,7 @@ async function poll() {
           castClient = null;
           castPlayer = null;
           localQueue = [];
+          localQueueIndex = 0;
         }
         console.log("[Bridge] Detenido");
         break;
@@ -188,9 +236,16 @@ async function poll() {
 console.log("╔════════════════════════════════════╗");
 console.log("║     MusicHome Bridge iniciado      ║");
 console.log("╚════════════════════════════════════╝");
-console.log(`  Vercel   : ${VERCEL_URL}`);
+console.log(`  Vercel    : ${VERCEL_URL}`);
 console.log(`  GoogleHome: ${GOOGLE_HOME_IP}`);
-console.log(`  Polling  : cada ${POLL_INTERVAL / 1000}s\n`);
+console.log(`  Polling   : cada ${POLL_INTERVAL / 1000}s`);
+console.log(`  Status    : ping cada ${PING_INTERVAL / 1000}s\n`);
 
+// Start polling and pinging
 setInterval(poll, POLL_INTERVAL);
+setInterval(pingStatus, PING_INTERVAL);
+
+// Initial run
 poll();
+pingStatus();
+restoreQueueState();

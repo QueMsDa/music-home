@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import Player from "@/components/Player";
 import Library from "@/components/Library";
 import UploadModal from "@/components/UploadModal";
+import BridgeStatus from "@/components/BridgeStatus";
 import type { Song } from "@/lib/types";
 
 const API_SECRET = process.env.NEXT_PUBLIC_API_SECRET!;
@@ -25,7 +26,7 @@ export default function Home() {
 
   useEffect(() => {
     fetchSongs();
-    setCastReady(true); // bridge handles casting, always show button
+    setCastReady(true);
   }, [fetchSongs]);
 
   const filtered = songs.filter(
@@ -41,21 +42,21 @@ export default function Home() {
     setCastActive(false);
   };
 
+  const sendCommand = (body: object) =>
+    fetch("/api/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": API_SECRET },
+      body: JSON.stringify(body),
+    });
+
   const cast = async (song: Song) => {
     setCastActive(true);
     setCurrentSong(song);
-    await fetch("/api/command", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": API_SECRET,
-      },
-      body: JSON.stringify({
-        action: "play",
-        songUrl: song.url,
-        songTitle: song.title,
-        songArtist: song.artist,
-      }),
+    await sendCommand({
+      action: "play",
+      songUrl: song.url,
+      songTitle: song.title,
+      songArtist: song.artist,
     });
   };
 
@@ -77,14 +78,15 @@ export default function Home() {
     if (castActive) cast(prevSong);
   };
 
+  const handleCastVolume = async (vol: number) => {
+    await sendCommand({ action: "volume", volume: vol });
+  };
+
   const deleteSong = async (song: Song) => {
     if (!confirm(`¿Eliminar "${song.title}"?`)) return;
     await fetch("/api/songs", {
       method: "DELETE",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": API_SECRET,
-      },
+      headers: { "Content-Type": "application/json", "x-api-key": API_SECRET },
       body: JSON.stringify({ id: song.id }),
     });
     setSongs((s) => s.filter((x) => x.id !== song.id));
@@ -105,7 +107,8 @@ export default function Home() {
             className="w-full bg-card border border-gray-700 rounded-lg px-4 py-2 text-sm text-white placeholder-muted focus:outline-none focus:border-accent"
           />
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-4">
+          <BridgeStatus />
           {castActive && (
             <div className="flex items-center gap-2 text-accent text-sm">
               <span className="w-2 h-2 bg-accent rounded-full animate-pulse" />
@@ -146,6 +149,7 @@ export default function Home() {
         onNext={next}
         onPrev={prev}
         castActive={castActive}
+        onCastVolume={handleCastVolume}
       />
 
       {/* Upload modal */}
