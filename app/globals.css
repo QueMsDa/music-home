@@ -83,6 +83,17 @@ select {
 .ecualizador span:nth-child(3) {
   animation-delay: -0.25s !important;
 }
+.oyendo {
+  animation: late 1.4s ease-out infinite;
+}
+@keyframes late {
+  from {
+    box-shadow: 0 0 0 0 rgb(255 180 84 / 0.5);
+  }
+  to {
+    box-shadow: 0 0 0 22px rgb(255 180 84 / 0);
+  }
+}
 @keyframes sube {
   to {
     transform: scaleY(1);

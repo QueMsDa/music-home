@@ -163,17 +163,26 @@ export function usePlayer(avisar: (texto: string) => void, fuente: (song: Song) 
     [arrancar, enviar, fuente]
   );
 
-  const tocar = (lista: Song[], i: number, mezclar = ref.current.aleatorio) => {
+  const tocar = async (lista: Song[], i: number, mezclar = ref.current.aleatorio, casa = ref.current.enCasa) => {
     ordenOriginal.current = lista;
-    if (!mezclar) return poner(lista, i);
-    return poner([lista[i], ...barajar(lista.filter((_, j) => j !== i))], 0);
+    if (casa !== ref.current.enCasa) {
+      setEnCasa(casa);
+      if (!casa) enviar({ action: "stop" });
+    }
+    if (!mezclar) return poner(lista, i, casa);
+    return poner([lista[i], ...barajar(lista.filter((_, j) => j !== i))], 0, casa);
   };
 
-  const mezclarTodo = (lista: Song[]) => {
+  const mezclarTodo = (lista: Song[], casa?: boolean) => {
     if (!lista.length) return;
     setAleatorio(true);
     recordar({ aleatorio: true });
-    tocar(lista, Math.floor(Math.random() * lista.length), true);
+    tocar(lista, Math.floor(Math.random() * lista.length), true, casa);
+  };
+
+  // Baja la música mientras se le habla al micrófono.
+  const atenuar = (si: boolean) => {
+    if (audioRef.current) audioRef.current.volume = si ? ref.current.volumen * 0.15 : ref.current.volumen;
   };
 
   const irA = (i: number) => poner(ref.current.cola, i);
@@ -393,7 +402,7 @@ export function usePlayer(avisar: (texto: string) => void, fuente: (song: Song) 
 
   return {
     audioProps, cola, indice, actual, sonando, posicion, duracion, volumen, aleatorio, repetir, enCasa, dormir, setDormir,
-    restaurar, olvidar, mover, tocar, mezclarTodo, irA, siguiente, anterior, alternar, buscarEn, setVolumen, cambiarAleatorio,
+    atenuar, restaurar, olvidar, mover, tocar, mezclarTodo, irA, siguiente, anterior, alternar, buscarEn, setVolumen, cambiarAleatorio,
     cambiarRepetir, despues, quitar, actualizar, cambiarSalida, detener,
   };
 }

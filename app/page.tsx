@@ -10,6 +10,7 @@ import Lista from "@/components/Lista";
 import { AgregarALista, NombreLista } from "@/components/Listas";
 import Sonando from "@/components/Sonando";
 import Subir from "@/components/Subir";
+import Voz from "@/components/Voz";
 import { api } from "@/lib/api";
 import { borrarClave, guardarClave, leerClave } from "@/lib/clave";
 import { cancionesDemo, listasDemo } from "@/lib/demo";
@@ -18,6 +19,7 @@ import type { Lista as ListaMusica, Song } from "@/lib/types";
 import { useDescargas } from "@/lib/useDescargas";
 import { useListas } from "@/lib/useListas";
 import { usePlayer } from "@/lib/usePlayer";
+import { interpretar } from "@/lib/voz";
 
 type Modo = "cargando" | "entrada" | "biblioteca" | "demo";
 type Orden = "recientes" | "titulo" | "artista";
@@ -36,7 +38,7 @@ export default function Home() {
   const [sinRed, setSinRed] = useState(false);
   const [orden, setOrden] = useState<Orden>("recientes");
   const [casaLista, setCasaLista] = useState(false);
-  const [panel, setPanel] = useState<"subir" | "sonando" | "llegar" | "nueva" | "nombre" | null>(null);
+  const [panel, setPanel] = useState<"subir" | "sonando" | "llegar" | "nueva" | "nombre" | "voz" | null>(null);
   const [editando, setEditando] = useState<Song | null>(null);
   const [agregando, setAgregando] = useState<Song | null>(null);
   const [aviso, setAviso] = useState<Aviso | null>(null);
@@ -91,7 +93,9 @@ export default function Home() {
   }, [setListas]);
 
   useEffect(() => {
-    if (new URLSearchParams(location.search).has("demo")) abrirDemo();
+    const q = new URLSearchParams(location.search);
+    if (q.has("voz")) setPanel("voz"); // acceso directo del celular
+    if (q.has("demo")) abrirDemo();
     else if (leerClave()) cargar();
     else setModo("entrada");
   }, [cargar, abrirDemo]);
@@ -240,6 +244,70 @@ export default function Home() {
     else r.tocar(visibles, i);
   };
 
+  // Cumple lo que se pidió hablando. Devuelve el motivo si no pudo.
+  const pedirConVoz = (versiones: string[]): string | void => {
+    const base = sinRed ? songs.filter((s) => d.ids.has(s.id)) : songs;
+    const p = interpretar(versiones, base, listas);
+    if (p.casa && (demo || !casaLista)) return demo ? "En la demostración no hay parlante." : "El parlante no está conectado. Enciende la computadora de casa.";
+    const casa = p.casa ?? r.enCasa;
+    const donde = casa ? " en el parlante" : "";
+    const poner = (lista: Song[], texto: string, mezclar = false) => {
+      if (mezclar) r.mezclarTodo(lista, casa);
+      else r.tocar(lista, 0, false, casa);
+      avisar(texto + donde + ".");
+    };
+    const hayAlgo = () => (r.actual ? undefined : "No hay nada sonando. Pide una canción primero.");
+
+    switch (p.hacer) {
+      case "canciones":
+        return poner(p.songs, `Pongo «${p.songs[0].title}»`);
+      case "mezclar":
+        return base.length ? poner(base, "Pongo tu música mezclada", true) : "Tu biblioteca está vacía. Sube canciones primero.";
+      case "favoritas": {
+        const f = base.filter((s) => s.favorite);
+        return f.length ? poner(f, "Pongo tus favoritas", true) : "Aún no tienes favoritas.";
+      }
+      case "lista": {
+        const suyas = p.lista.songs.map((id) => base.find((s) => s.id === id)).filter((s): s is Song => !!s);
+        return suyas.length ? poner(suyas, `Pongo la lista «${p.lista.name}»`) : `La lista «${p.lista.name}» está vacía.`;
+      }
+      case "salida":
+        if (!r.actual) return hayAlgo();
+        r.cambiarSalida(casa);
+        return avisar(casa ? "Paso la música al parlante." : "Paso la música aquí.");
+      case "pausar":
+        if (r.sonando) r.alternar();
+        return hayAlgo();
+      case "seguir":
+        if (!r.sonando) r.alternar();
+        return hayAlgo();
+      case "siguiente":
+        r.siguiente();
+        return hayAlgo();
+      case "anterior":
+        r.anterior();
+        return hayAlgo();
+      case "volumen": {
+        const v = Math.min(1, Math.max(0, p.valor ?? r.volumen + (p.cambio ?? 0)));
+        r.setVolumen(v);
+        return avisar(`Volumen al ${Math.round(v * 100)} %.`);
+      }
+      case "dormir":
+        if (!r.actual) return hayAlgo();
+        if (!p.minutos) return "Dime en cuántos minutos.";
+        r.setDormir({ fin: Date.now() + p.minutos * 60_000 });
+        return avisar(`La música se apaga en ${p.minutos} minutos.`);
+      case "megusta":
+        if (!r.actual) return hayAlgo();
+        if (!songs.find((s) => s.id === r.actual?.id)?.favorite) favorita(r.actual);
+        return avisar(`«${r.actual.title}» está en tus favoritas.`);
+      case "quesuena":
+        return r.actual ? avisar(`Suena «${r.actual.title}», de ${r.actual.artist}.`) : hayAlgo();
+      default:
+        return p.busque ? `No encontré «${p.busque}» en tu biblioteca.` : "No entendí. Intenta otra vez.";
+    }
+  };
+
   // Atajos de teclado
   const atajo = useRef<(e: KeyboardEvent) => void>(() => {});
   atajo.current = (e) => {
@@ -301,6 +369,9 @@ export default function Home() {
             />
           </label>
           <div className="ml-auto flex items-center gap-1">
+            <button onClick={() => setPanel("voz")} aria-label="Pedir música con la voz" title="Pedir música con la voz" className="boton-icono text-accent">
+              <Icono n="microfono" c="w-6 h-6" />
+            </button>
             {!demo && !sinRed && (
               <button onClick={() => setPanel("subir")} className="boton-principal flex items-center gap-2 px-4 py-2 text-sm">
                 <Icono n="subir" c="w-4 h-4" /> Subir
@@ -509,6 +580,21 @@ export default function Home() {
         <Subir
           onCerrar={() => setPanel(null)}
           onSubida={(song) => setSongs((l) => [...l.filter((s) => s.id !== song.id), song])}
+        />
+      )}
+      {panel === "voz" && (
+        <Voz
+          ejemplos={[
+            `Pon ${songs[0]?.title ?? "una canción"}`,
+            ...(listas[0] ? [`Pon la lista ${listas[0].name}`] : []),
+            demo ? "Pon mis favoritas" : "Pon mis favoritas en el parlante",
+            "Siguiente",
+            "Volumen al 40",
+            "Apaga en 30 minutos",
+          ]}
+          onPedido={pedirConVoz}
+          onEscuchar={r.atenuar}
+          onCerrar={() => setPanel(null)}
         />
       )}
       {panel === "llegar" && <AlLlegar listas={listas} conectado={casaLista} avisar={avisar} onCerrar={() => setPanel(null)} />}
