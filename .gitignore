@@ -22,3 +22,4 @@ bridge/logs/
 # Programa de casa: datos de la red local
 bridge/config.json
 bridge/registro.txt*
+bridge/musica-pc.txt
