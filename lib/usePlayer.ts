@@ -27,7 +27,7 @@ export function usePlayer(avisar: (texto: string) => void) {
   const ordenOriginal = useRef<Song[]>([]);
   const ultimoEnvio = useRef(0);
   const casaIniciada = useRef(false); // false: el Google Home aún no recibió la cola
-  const esperaVolumen = useRef<ReturnType<typeof setTimeout>>();
+  const esperaVolumen = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     try {
