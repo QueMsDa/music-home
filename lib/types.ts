@@ -9,6 +9,21 @@ export interface Song {
   uploadedAt: string;
   duration?: number; // segundos
   favorite?: boolean;
+  cover?: string;
+}
+
+export interface Lista {
+  id: string;
+  name: string;
+  songs: string[]; // ids, en orden
+}
+
+export interface Llegada {
+  active: boolean;
+  source: string; // "todas", "favoritas" o el id de una lista
+  from: number; // hora de Perú, 0 a 23
+  to: number;
+  volume: number;
 }
 
 export interface Command {

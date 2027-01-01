@@ -2,6 +2,9 @@ import type { Song } from "@/lib/types";
 
 // Carátula dibujada a partir del álbum: las canciones del mismo álbum comparten colores.
 export default function Caratula({ song, c }: { song: Song; c: string }) {
+  if (song.cover)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={song.cover} alt="" loading="lazy" className={`${c} shrink-0 bg-card object-cover`} />;
   const base = song.album && song.album !== "Sin álbum" && song.album !== "Demostración" ? song.album : song.title;
   let h = 7;
   for (const ch of base) h = (h * 31 + ch.codePointAt(0)!) % 9973;

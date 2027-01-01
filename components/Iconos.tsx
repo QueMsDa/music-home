@@ -19,6 +19,14 @@ const lineas = {
   mas: "M12 6h.01M12 12h.01M12 18h.01",
   casa: "M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM9.5 15.5a3.5 3.5 0 0 1 5 0",
   equipo: "M5 5h14v10H5zM3 19h18",
+  descargar: "M12 5v11M7.5 11.5 12 16l4.5-4.5M5 19h14",
+  hecho: "M5 12.5l4.5 4.5L19 7.5",
+  agregar: "M12 5v14M5 12h14",
+  ajustes: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4",
+  luna: "M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z",
+  arrastrar: "M5 9h14M5 15h14",
+  editar: "M5 19h3.5L18.5 9 15 5.5 5 15.5z",
+  basura: "M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7",
   salir: "M14 5h5v14h-5M10 8l-4 4 4 4M6 12h9",
 } as const;
 

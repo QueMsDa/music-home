@@ -2,9 +2,9 @@
 
 import type { Song } from "@/lib/types";
 import type { Reproductor } from "@/lib/usePlayer";
-import { tiempo } from "@/lib/formato";
 import { Avance, Controles, Volumen } from "./Barra";
 import Caratula from "./Caratula";
+import Cola from "./Cola";
 import Dialogo from "./Dialogo";
 import Icono from "./Iconos";
 
@@ -18,7 +18,6 @@ interface Props {
 export default function Sonando({ r, favorita, onFavorita, onCerrar }: Props) {
   const song = r.actual;
   if (!song) return null;
-  const siguen = r.cola.slice(r.indice + 1);
   return (
     <Dialogo titulo="Sonando" onCerrar={onCerrar} completo>
       <div className="min-h-0 flex-1 overflow-y-auto md:flex md:overflow-hidden">
@@ -41,45 +40,36 @@ export default function Sonando({ r, favorita, onFavorita, onCerrar }: Props) {
             </div>
             <Avance r={r} />
             <Controles r={r} grande />
-            <div className="flex justify-center">
+            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
               <Volumen r={r} />
+              <Apagado r={r} />
             </div>
           </div>
         </div>
 
         <div className="px-4 pb-8 md:w-96 md:overflow-y-auto md:border-l md:border-line md:px-5 md:pt-4">
           <h3 className="mb-2 px-2 font-semibold">A continuación</h3>
-          {siguen.length === 0 ? (
-            <p className="px-2 text-sm text-muted">
-              {r.repetir === "no" && !r.enCasa ? "No hay más canciones en la cola." : "La cola vuelve a empezar."}
-            </p>
-          ) : (
-            <ol>
-              {siguen.slice(0, 100).map((s, i) => (
-                <li key={s.id} className="flex items-center rounded-xl hover:bg-surface">
-                  <button
-                    onClick={() => r.irA(r.indice + 1 + i)}
-                    aria-label={`Reproducir ${s.title}`}
-                    className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left"
-                  >
-                    <Caratula song={s} c="h-10 w-10 rounded-md" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{s.title}</span>
-                      <span className="block truncate text-xs text-muted">{s.artist}</span>
-                    </span>
-                    <span className="text-xs tabular-nums text-muted">{s.duration ? tiempo(s.duration) : ""}</span>
-                  </button>
-                  {!r.enCasa && (
-                    <button onClick={() => r.quitar(s.id)} aria-label={`Sacar ${s.title} de la cola`} className="boton-icono">
-                      <Icono n="cerrar" c="w-4 h-4" />
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
+          <Cola r={r} />
         </div>
       </div>
     </Dialogo>
+  );
+}
+
+function Apagado({ r }: { r: Reproductor }) {
+  const d = r.dormir;
+  const elegir = (v: string) => r.setDormir(!v ? null : v === "cancion" ? "cancion" : { fin: Date.now() + Number(v) * 60_000 });
+  const hora = d && d !== "cancion" && new Date(d.fin).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
+  return (
+    <label className={`flex items-center gap-2 text-sm ${d ? "text-accent" : "text-muted"}`}>
+      <Icono n="luna" />
+      <span className="sr-only">Apagar la música</span>
+      <select value={d === "cancion" ? "cancion" : d ? "hora" : ""} onChange={(e) => elegir(e.target.value)} className="min-h-11 rounded-lg bg-surface px-3">
+        <option value="">Sin temporizador</option>
+        {hora && <option value="hora" disabled>{`Se apaga a las ${hora}`}</option>}
+        {[15, 30, 45, 60, 90].map((m) => <option key={m} value={m}>{`Apagar en ${m} min`}</option>)}
+        {!r.enCasa && <option value="cancion">Al terminar la canción</option>}
+      </select>
+    </label>
   );
 }

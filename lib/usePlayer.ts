@@ -6,10 +6,12 @@ import { barajar } from "./formato";
 import type { Song } from "./types";
 
 export type Repetir = "no" | "todas" | "una";
+export type Dormir = { fin: number } | "cancion" | null;
 const AJUSTES = "musichome-ajustes";
+const COLA = "musichome-cola";
 
 // La cola es independiente de lo que se ve en la biblioteca: buscar o filtrar no cambia lo que suena.
-export function usePlayer(avisar: (texto: string) => void) {
+export function usePlayer(avisar: (texto: string) => void, fuente: (song: Song) => string) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [cola, setCola] = useState<Song[]>([]);
   const [indice, setIndice] = useState(0);
@@ -21,10 +23,14 @@ export function usePlayer(avisar: (texto: string) => void) {
   const [repetir, setRepetir] = useState<Repetir>("no");
   const [enCasa, setEnCasa] = useState(false); // true: suena en el Google Home
 
+  const [dormir, setDormir] = useState<Dormir>(null);
+
   const actual = cola[indice] ?? null;
-  const ref = useRef({ cola, indice, sonando, aleatorio, repetir, enCasa, volumen });
-  ref.current = { cola, indice, sonando, aleatorio, repetir, enCasa, volumen };
+  const ref = useRef({ cola, indice, sonando, aleatorio, repetir, enCasa, volumen, dormir });
+  ref.current = { cola, indice, sonando, aleatorio, repetir, enCasa, volumen, dormir };
   const ordenOriginal = useRef<Song[]>([]);
+  const recordarCola = useRef(false); // en la demostración no se guarda nada
+  const ultimoGuardado = useRef(0);
   const ultimoEnvio = useRef(0);
   const casaIniciada = useRef(false); // false: el Google Home aún no recibió la cola
   const esperaVolumen = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -48,10 +54,70 @@ export function usePlayer(avisar: (texto: string) => void) {
   }, [volumen]);
 
   const arrancar = useCallback(() => {
-    audioRef.current?.play().catch((e: Error) => {
-      if (e.name !== "AbortError") avisar("No se pudo reproducir esta canción.");
+    const audio = audioRef.current;
+    audio?.play().catch((e: Error) => {
+      if (e.name === "AbortError") return;
+      const song = ref.current.cola[ref.current.indice];
+      // Si la copia descargada ya no está, se intenta por internet.
+      if (song && audio.src.includes("/offline/")) {
+        audio.src = song.url;
+        audio.play().catch(() => avisar("No se pudo reproducir esta canción."));
+      } else avisar(navigator.onLine ? "No se pudo reproducir esta canción." : "Sin internet solo suenan las canciones descargadas.");
     });
   }, [avisar]);
+
+  const guardarCola = useCallback(() => {
+    if (!recordarCola.current) return;
+    const { cola, indice } = ref.current;
+    ultimoGuardado.current = Date.now();
+    try {
+      if (!cola.length) localStorage.removeItem(COLA);
+      else
+        localStorage.setItem(
+          COLA,
+          JSON.stringify({
+            ids: cola.map((s) => s.id),
+            orden: ordenOriginal.current.map((s) => s.id),
+            id: cola[indice]?.id,
+            posicion: audioRef.current?.currentTime ?? 0,
+          })
+        );
+    } catch {}
+  }, []);
+
+  useEffect(guardarCola, [cola, indice, guardarCola]);
+  useEffect(() => {
+    addEventListener("pagehide", guardarCola);
+    return () => removeEventListener("pagehide", guardarCola);
+  }, [guardarCola]);
+
+  // Deja lista, en pausa, la última canción en el segundo en que se quedó.
+  const restaurar = (songs: Song[]) => {
+    recordarCola.current = true;
+    try {
+      const g = JSON.parse(localStorage.getItem(COLA) ?? "null");
+      if (!g || ref.current.cola.length) return;
+      const porId = new Map(songs.map((s) => [s.id, s]));
+      const traer = (ids: string[]) => ids.map((id) => porId.get(id)).filter((s): s is Song => !!s);
+      const lista = traer(g.ids);
+      const i = lista.findIndex((s) => s.id === g.id);
+      if (i < 0) return;
+      ordenOriginal.current = traer(g.orden);
+      setCola(lista);
+      setIndice(i);
+      setDuracion(lista[i].duration ?? 0);
+      const audio = audioRef.current;
+      if (!audio) return;
+      audio.src = fuente(lista[i]);
+      audio.currentTime = Number(g.posicion) || 0;
+      setPosicion(audio.currentTime);
+    } catch {}
+  };
+
+  const olvidar = () => {
+    recordarCola.current = false;
+    localStorage.removeItem(COLA);
+  };
 
   const enviar = useCallback(
     async (c: Parameters<typeof api.comando>[0]) => {
@@ -90,11 +156,11 @@ export function usePlayer(avisar: (texto: string) => void) {
         casaIniciada.current = ok;
         setSonando(ok);
       } else if (audio) {
-        audio.src = song.url;
+        audio.src = fuente(song);
         arrancar();
       }
     },
-    [arrancar, enviar]
+    [arrancar, enviar, fuente]
   );
 
   const tocar = (lista: Song[], i: number, mezclar = ref.current.aleatorio) => {
@@ -200,6 +266,28 @@ export function usePlayer(avisar: (texto: string) => void) {
     setIndice(i);
   };
 
+  // Mueve una canción dentro de lo que falta por sonar.
+  const mover = (de: number, a: number) => {
+    const { cola, indice } = ref.current;
+    const destino = Math.min(cola.length - 1, Math.max(indice + 1, a));
+    if (de <= indice || de === destino) return;
+    const nueva = [...cola];
+    nueva.splice(destino, 0, ...nueva.splice(de, 1));
+    setCola(nueva);
+  };
+
+  const apagar = useCallback(async () => {
+    setDormir(null);
+    if (!ref.current.enCasa) audioRef.current?.pause();
+    else if (await enviar({ action: "pause" })) setSonando(false);
+  }, [enviar]);
+
+  useEffect(() => {
+    if (!dormir || dormir === "cancion") return;
+    const t = setTimeout(apagar, Math.max(0, dormir.fin - Date.now()));
+    return () => clearTimeout(t);
+  }, [dormir, apagar]);
+
   const detener = useCallback(() => {
     const audio = audioRef.current;
     if (audio) {
@@ -212,6 +300,7 @@ export function usePlayer(avisar: (texto: string) => void) {
     setSonando(false);
     setPosicion(0);
     setDuracion(0);
+    setDormir(null);
   }, []);
 
   const quitar = (id: string) => {
@@ -236,11 +325,12 @@ export function usePlayer(avisar: (texto: string) => void) {
     const { cola, indice, sonando, enCasa } = ref.current;
     if (casa === enCasa) return;
     setEnCasa(casa);
+    if (dormir === "cancion") setDormir(null);
     casaIniciada.current = false;
     if (!casa) await enviar({ action: "stop" });
     if (!cola.length) return;
     if (sonando) poner(cola, indice, casa);
-    else if (!casa && audioRef.current) audioRef.current.src = cola[indice].url;
+    else if (!casa && audioRef.current) audioRef.current.src = fuente(cola[indice]);
   };
 
   // El Google Home avanza solo: aquí se consulta por qué canción va.
@@ -266,7 +356,7 @@ export function usePlayer(avisar: (texto: string) => void) {
     const ms = navigator.mediaSession;
     ms.metadata =
       actual && !enCasa
-        ? new MediaMetadata({ title: actual.title, artist: actual.artist, album: actual.album })
+        ? new MediaMetadata({ title: actual.title, artist: actual.artist, album: actual.album, artwork: actual.cover ? [{ src: actual.cover, sizes: "512x512", type: "image/jpeg" }] : [] })
         : null;
     const acciones: [MediaSessionAction, MediaSessionActionHandler][] = [
       ["play", () => alternar()],
@@ -285,15 +375,25 @@ export function usePlayer(avisar: (texto: string) => void) {
   const audioProps = {
     ref: audioRef,
     onPlay: () => setSonando(true),
-    onPause: () => !ref.current.enCasa && setSonando(false),
-    onTimeUpdate: () => !ref.current.enCasa && setPosicion(audioRef.current?.currentTime ?? 0),
+    onPause: () => {
+      if (!ref.current.enCasa) setSonando(false);
+      guardarCola();
+    },
+    onTimeUpdate: () => {
+      const { enCasa, dormir } = ref.current;
+      if (enCasa) return;
+      setPosicion(audioRef.current?.currentTime ?? 0);
+      if (Date.now() - ultimoGuardado.current > 5000) guardarCola();
+      // Con la pantalla apagada los temporizadores se retrasan; el audio no.
+      if (dormir && dormir !== "cancion" && Date.now() >= dormir.fin) apagar();
+    },
     onLoadedMetadata: () => setDuracion(audioRef.current?.duration ?? 0),
-    onEnded: () => siguiente(true),
+    onEnded: () => (ref.current.dormir === "cancion" ? setDormir(null) : siguiente(true)),
   };
 
   return {
-    audioProps, cola, indice, actual, sonando, posicion, duracion, volumen, aleatorio, repetir, enCasa,
-    tocar, mezclarTodo, irA, siguiente, anterior, alternar, buscarEn, setVolumen, cambiarAleatorio,
+    audioProps, cola, indice, actual, sonando, posicion, duracion, volumen, aleatorio, repetir, enCasa, dormir, setDormir,
+    restaurar, olvidar, mover, tocar, mezclarTodo, irA, siguiente, anterior, alternar, buscarEn, setVolumen, cambiarAleatorio,
     cambiarRepetir, despues, quitar, actualizar, cambiarSalida, detener,
   };
 }

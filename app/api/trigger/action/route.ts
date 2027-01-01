@@ -1,6 +1,8 @@
 import { redis } from "@/lib/redis";
 import { NextResponse } from "next/server";
 import { claveValida } from "@/lib/auth";
+import { barajar } from "@/lib/formato";
+import { ordenDeCola, ponerOrden } from "@/lib/orden";
 import type { Song, Command } from "@/lib/types";
 
 // GET /api/trigger/action?key=SECRET&do=play|pause|stop|next|prev|shuffle
@@ -16,69 +18,30 @@ export async function GET(request: Request) {
 
   const songs = (await redis.get<Song[]>("songs")) ?? [];
 
-  let command: Command;
+  let orden: Omit<Command, "timestamp">;
 
   if (action === "play" || action === "shuffle") {
     if (songs.length === 0) {
       return NextResponse.json({ ok: false, reason: "Sin canciones" });
     }
-    const shuffled = shuffle([...songs]);
-    command = {
-      action: "play_queue",
-      songUrl: shuffled[0].url,
-      songTitle: shuffled[0].title,
-      songArtist: shuffled[0].artist,
-      queue: shuffled,
-      queueIndex: 0,
-      timestamp: Date.now(),
-    };
+    orden = ordenDeCola(barajar(songs));
   } else if (action === "pause") {
-    command = { action: "pause", timestamp: Date.now() };
+    orden = { action: "pause" };
   } else if (action === "resume") {
-    command = { action: "resume", timestamp: Date.now() };
+    orden = { action: "resume" };
   } else if (action === "stop") {
-    command = { action: "stop", timestamp: Date.now() };
-  } else if (action === "next") {
-    // El bridge avanza la cola internamente; aquí solo señalizamos
-    const current = await redis.get<Command>("command");
-    const queue = current?.queue ?? songs;
-    const idx = ((current?.queueIndex ?? 0) + 1) % queue.length;
-    const song = queue[idx];
-    command = {
-      action: "play_queue",
-      songUrl: song.url,
-      songTitle: song.title,
-      songArtist: song.artist,
-      queue,
-      queueIndex: idx,
-      timestamp: Date.now(),
-    };
-  } else if (action === "prev") {
-    const current = await redis.get<Command>("command");
-    const queue = current?.queue ?? songs;
-    const idx = ((current?.queueIndex ?? 0) - 1 + queue.length) % queue.length;
-    const song = queue[idx];
-    command = {
-      action: "play_queue",
-      songUrl: song.url,
-      songTitle: song.title,
-      songArtist: song.artist,
-      queue,
-      queueIndex: idx,
-      timestamp: Date.now(),
-    };
+    orden = { action: "stop" };
+  } else if (action === "next" || action === "prev") {
+    // El programa de casa avanza solo: la posición real está en queue_state.
+    const estado = await redis.get<{ queue: Song[]; queueIndex: number }>("queue_state");
+    const queue = estado?.queue?.length ? estado.queue : songs;
+    if (!queue.length) return NextResponse.json({ ok: false, reason: "Sin canciones" });
+    const paso = action === "next" ? 1 : -1;
+    orden = ordenDeCola(queue, ((estado?.queueIndex ?? 0) + paso + queue.length) % queue.length);
   } else {
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
   }
 
-  await redis.set("command", command);
+  await ponerOrden(orden);
   return NextResponse.json({ ok: true, action });
-}
-
-function shuffle<T>(arr: T[]): T[] {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
 }

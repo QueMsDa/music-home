@@ -3,6 +3,7 @@
 import { upload } from "@vercel/blob/client";
 import { useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { leerArchivo } from "@/lib/caratula";
 import { leerClave } from "@/lib/clave";
 import type { Song } from "@/lib/types";
 import Dialogo from "./Dialogo";
@@ -84,7 +85,7 @@ export default function Subir({ onCerrar, onSubida }: Props) {
     for (const { file } of pendientes) {
       try {
         cambiar(file, { estado: "subiendo" });
-        const duration = await medir(file);
+        const [duration, { datos, caratula }] = await Promise.all([medir(file), leerArchivo(file)]);
         const blob = await upload(file.name, file, {
           access: "public",
           handleUploadUrl: "/api/upload",
@@ -93,7 +94,8 @@ export default function Subir({ onCerrar, onSubida }: Props) {
         });
         let song = await esperarCancion(blob.url);
         if (song) {
-          song = await api.editar(song.id, { duration, size: file.size }).catch(() => song!);
+          song = await api.editar(song.id, { ...datos, duration, size: file.size }).catch(() => song!);
+          if (caratula) song = await api.caratula(song.id, caratula).catch(() => song!);
           onSubida(song);
           cambiar(file, { estado: "lista", avance: 100 });
         } else cambiar(file, { estado: "lista", avance: 100, nota: "Subida. Recarga la página para verla." });

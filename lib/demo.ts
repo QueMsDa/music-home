@@ -1,4 +1,4 @@
-import type { Song } from "./types";
+import type { Lista, Song } from "./types";
 
 // Melodías generadas para la demostración: no son canciones de nadie.
 const pistas: [string, string, string, number][] = [
@@ -20,3 +20,7 @@ export const cancionesDemo: Song[] = pistas.map(([archivo, title, artist, durati
   duration,
   favorite: i === 0,
 }));
+
+export const listasDemo: Lista[] = [
+  { id: "demo-estudiar", name: "Para estudiar", songs: ["demo-cielo-de-altura", "demo-lluvia-en-saphy"] },
+];

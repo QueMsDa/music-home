@@ -11,10 +11,16 @@ interface Props {
   actual: Song | null;
   sonando: boolean;
   demo: boolean;
+  descargadas: Set<string>;
+  puedeDescargar: boolean;
+  enLista: boolean;
   onTocar: (i: number) => void;
   onFavorita: (song: Song) => void;
   onDespues: (song: Song) => void;
   onArtista: (artista: string) => void;
+  onLista: (song: Song) => void;
+  onSacar: (song: Song) => void;
+  onDescarga: (song: Song) => void;
   onEditar: (song: Song) => void;
   onQuitar: (song: Song) => void;
 }
@@ -74,7 +80,15 @@ export default function Lista(p: Props) {
               </span>
               <span className="min-w-0 flex-1 md:flex md:items-center md:gap-4">
                 <span className={`block truncate font-medium md:flex-1 ${activa ? "text-accent" : ""}`}>{song.title}</span>
-                <span className="block truncate text-sm text-muted md:flex-1">{song.artist}</span>
+                <span className="flex min-w-0 items-center gap-1 text-sm text-muted md:flex-1">
+                  {p.descargadas.has(song.id) && (
+                    <>
+                      <Icono n="descargar" c="w-3.5 h-3.5 shrink-0 text-accent" />
+                      <span className="sr-only">Descargada.</span>
+                    </>
+                  )}
+                  <span className="truncate">{song.artist}</span>
+                </span>
                 <span className="hidden truncate text-sm text-muted lg:block lg:flex-1">{song.album}</span>
               </span>
               <span className="hidden w-12 text-right text-sm tabular-nums text-muted sm:block">
@@ -104,10 +118,14 @@ export default function Lista(p: Props) {
                   ref={menuRef}
                   role="menu"
                   className={`absolute right-2 z-20 w-52 overflow-hidden rounded-xl bg-card py-1 shadow-xl ring-1 ring-line ${
-                    i > 3 && i >= p.songs.length - 3 ? "bottom-12" : "top-12"
+                    i > 4 && i >= p.songs.length - 5 ? "bottom-12" : "top-12"
                   }`}
                 >
                   {opcion("Reproducir después", () => p.onDespues(song))}
+                  {opcion("Agregar a una lista", () => p.onLista(song))}
+                  {p.enLista && opcion("Sacar de esta lista", () => p.onSacar(song))}
+                  {p.puedeDescargar &&
+                    opcion(p.descargadas.has(song.id) ? "Borrar descarga" : "Descargar", () => p.onDescarga(song))}
                   {opcion("Ver más del artista", () => p.onArtista(song.artist))}
                   {!p.demo && opcion("Editar datos", () => p.onEditar(song))}
                   {!p.demo && opcion("Quitar de la biblioteca", () => p.onQuitar(song), "text-red-300")}

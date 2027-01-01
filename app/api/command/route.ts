@@ -1,34 +1,25 @@
 import { redis } from "@/lib/redis";
 import { NextResponse } from "next/server";
 import { claveValida } from "@/lib/auth";
+import { ponerOrden } from "@/lib/orden";
 import type { Command } from "@/lib/types";
 
+// Con ?since=hora solo responde si hay una orden más nueva.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const key = searchParams.get("key");
-
-  if (!claveValida(key)) {
+  if (!claveValida(request.headers.get("x-api-key") ?? searchParams.get("key"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  const command = await redis.get<Command>("command");
-  return NextResponse.json(command ?? null);
+  const desde = Number(searchParams.get("since"));
+  if (desde && ((await redis.get<number>("command_ts")) ?? 0) <= desde) return NextResponse.json(null);
+  return NextResponse.json((await redis.get<Command>("command")) ?? null);
 }
 
 export async function POST(request: Request) {
-  const apiKey = request.headers.get("x-api-key");
-  if (!claveValida(apiKey)) {
+  if (!claveValida(request.headers.get("x-api-key"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
   const body: Partial<Command> = await request.json();
-  const command: Command = {
-    ...body,
-    action: body.action ?? "play",
-    timestamp: Date.now(),
-  };
-
-  await redis.set("command", command);
-  return NextResponse.json({ ok: true, timestamp: command.timestamp });
+  const timestamp = await ponerOrden({ ...body, action: body.action ?? "play" });
+  return NextResponse.json({ ok: true, timestamp });
 }
-

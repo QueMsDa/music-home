@@ -1,0 +1,7 @@
+{
+  "app": "https://tu-app.vercel.app",
+  "archivoClave": "C:\\ruta\\al\\archivo-con-la-clave.txt",
+  "parlante": { "nombre": "Google Home", "mac": "aa:bb:cc:dd:ee:00", "ip": "192.168.1.20" },
+  "telefono": { "mac": "aa:bb:cc:dd:ee:ff", "ip": "192.168.1.30" },
+  "minutosFuera": 30
+}

@@ -1,22 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import AlLlegar from "@/components/AlLlegar";
 import Barra from "@/components/Barra";
 import Editar from "@/components/Editar";
 import Entrada from "@/components/Entrada";
 import Icono from "@/components/Iconos";
 import Lista from "@/components/Lista";
+import { AgregarALista, NombreLista } from "@/components/Listas";
 import Sonando from "@/components/Sonando";
 import Subir from "@/components/Subir";
 import { api } from "@/lib/api";
 import { borrarClave, guardarClave, leerClave } from "@/lib/clave";
-import { cancionesDemo } from "@/lib/demo";
+import { cancionesDemo, listasDemo } from "@/lib/demo";
 import { simple } from "@/lib/formato";
-import type { Song } from "@/lib/types";
+import type { Lista as ListaMusica, Song } from "@/lib/types";
+import { useDescargas } from "@/lib/useDescargas";
+import { useListas } from "@/lib/useListas";
 import { usePlayer } from "@/lib/usePlayer";
 
 type Modo = "cargando" | "entrada" | "biblioteca" | "demo";
 type Orden = "recientes" | "titulo" | "artista";
+const COPIA = "musichome-biblioteca"; // para abrir la biblioteca sin internet
 interface Aviso {
   texto: string;
   accion?: { nombre: string; hacer: () => void };
@@ -27,17 +32,22 @@ export default function Home() {
   const [avisoClave, setAvisoClave] = useState("");
   const [songs, setSongs] = useState<Song[]>([]);
   const [busqueda, setBusqueda] = useState("");
-  const [soloFavoritas, setSoloFavoritas] = useState(false);
+  const [vista, setVista] = useState("todas"); // "todas", "favoritas", "descargadas" o el id de una lista
+  const [sinRed, setSinRed] = useState(false);
   const [orden, setOrden] = useState<Orden>("recientes");
   const [casaLista, setCasaLista] = useState(false);
-  const [panel, setPanel] = useState<"subir" | "sonando" | null>(null);
+  const [panel, setPanel] = useState<"subir" | "sonando" | "llegar" | "nueva" | "nombre" | null>(null);
   const [editando, setEditando] = useState<Song | null>(null);
+  const [agregando, setAgregando] = useState<Song | null>(null);
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const buscador = useRef<HTMLInputElement>(null);
 
   const avisar = useCallback((texto: string) => setAviso({ texto }), []);
-  const r = usePlayer(avisar);
   const demo = modo === "demo";
+  const d = useDescargas(avisar);
+  const r = usePlayer(avisar, d.fuente);
+  const { listas, setListas, ...l } = useListas(avisar, demo);
+  const abierta = listas.find((x) => x.id === vista);
 
   useEffect(() => {
     if (!aviso) return;
@@ -45,23 +55,40 @@ export default function Home() {
     return () => clearTimeout(t);
   }, [aviso]);
 
+  const esperandoRed = useRef(false);
+  esperandoRed.current = sinRed;
   const cargar = useCallback(async () => {
-    const res = await api.canciones().catch(() => null);
+    const [res, susListas] = await Promise.all([api.canciones().catch(() => null), api.listas().catch(() => null)]);
     if (res?.ok) {
       setSongs(await res.json());
+      setListas(susListas ?? []);
+      if (!susListas) avisar("No se pudieron cargar tus listas.");
+      setSinRed(false);
       setAvisoClave("");
+      setModo("biblioteca");
+      return;
+    }
+    if (esperandoRed.current && res?.status !== 401) return; // aún sin conexión: se reintenta
+    const copia = !res && localStorage.getItem(COPIA);
+    if (copia) {
+      const c = JSON.parse(copia);
+      setSongs(c.songs);
+      setListas(c.listas);
+      setSinRed(true);
+      setVista("descargadas");
       setModo("biblioteca");
       return;
     }
     if (res?.status === 401) borrarClave();
     setAvisoClave(res?.status === 401 ? "Clave incorrecta." : "No se pudo cargar la biblioteca. Intenta más tarde.");
     setModo("entrada");
-  }, []);
+  }, [avisar, setListas]);
 
   const abrirDemo = useCallback(() => {
     setSongs(cancionesDemo);
+    setListas(listasDemo);
     setModo("demo");
-  }, []);
+  }, [setListas]);
 
   useEffect(() => {
     if (new URLSearchParams(location.search).has("demo")) abrirDemo();
@@ -69,14 +96,46 @@ export default function Home() {
     else setModo("entrada");
   }, [cargar, abrirDemo]);
 
+  const restaurar = useRef(r.restaurar);
+  restaurar.current = r.restaurar;
+  const cargadas = useRef(songs);
+  cargadas.current = songs;
+  useEffect(() => {
+    if (modo === "biblioteca") restaurar.current(cargadas.current);
+  }, [modo]);
+
+  useEffect(() => {
+    if (modo !== "biblioteca" || sinRed) return;
+    try {
+      localStorage.setItem(COPIA, JSON.stringify({ songs, listas }));
+    } catch {}
+  }, [modo, sinRed, songs, listas]);
+
+  // Al volver la conexión se actualiza sola.
+  useEffect(() => {
+    if (!sinRed) return;
+    const alVolver = () => setTimeout(cargar, 1000);
+    const id = setInterval(() => navigator.onLine && !document.hidden && cargar(), 15_000);
+    addEventListener("online", alVolver);
+    return () => {
+      removeEventListener("online", alVolver);
+      clearInterval(id);
+    };
+  }, [sinRed, cargar]);
+
   const salir = () => {
+    r.olvidar();
+    d.borrarTodas();
+    localStorage.removeItem(COPIA);
     if (r.enCasa) r.cambiarSalida(false);
     r.detener();
     if (!demo) borrarClave();
     if (location.search) history.replaceState(null, "", "/");
     setSongs([]);
     setBusqueda("");
-    setSoloFavoritas(false);
+    setListas([]);
+    setSinRed(false);
+    setVista("todas");
     setModo("entrada");
   };
 
@@ -97,11 +156,15 @@ export default function Home() {
 
   const visibles = useMemo(() => {
     const palabras = simple(busqueda).split(/\s+/).filter(Boolean);
-    const lista = songs.filter((s) => {
-      if (soloFavoritas && !s.favorite) return false;
+    const porId = new Map(songs.map((s) => [s.id, s]));
+    const base = abierta ? abierta.songs.map((id) => porId.get(id)).filter((s): s is Song => !!s) : songs;
+    const lista = base.filter((s) => {
+      if (vista === "favoritas" && !s.favorite) return false;
+      if (vista === "descargadas" && !d.ids.has(s.id)) return false;
       const texto = simple(`${s.title} ${s.artist} ${s.album}`);
       return palabras.every((p) => texto.includes(p));
     });
+    if (abierta) return lista; // una lista conserva su propio orden
     const comparar = (a: string, b: string) => a.localeCompare(b, "es", { numeric: true, sensitivity: "base" });
     return lista.sort((a, b) =>
       orden === "titulo"
@@ -110,7 +173,7 @@ export default function Home() {
           ? comparar(a.artist, b.artist) || comparar(a.title, b.title)
           : b.uploadedAt.localeCompare(a.uploadedAt)
     );
-  }, [songs, busqueda, soloFavoritas, orden]);
+  }, [songs, busqueda, vista, abierta, d.ids, orden]);
 
   const reemplazar = (song: Song) => {
     setSongs((l) => l.map((s) => (s.id === song.id ? song : s)));
@@ -138,6 +201,7 @@ export default function Home() {
     }
     setSongs((l) => l.filter((s) => s.id !== song.id));
     r.quitar(song.id);
+    d.borrar(song);
     setAviso({
       texto: `Quitaste «${song.title}».`,
       accion: {
@@ -155,6 +219,22 @@ export default function Home() {
     });
   };
 
+  const borrarLista = async (lista: ListaMusica) => {
+    setVista("todas");
+    if (!(await l.borrar(lista))) return;
+    setAviso({
+      texto: `Borraste la lista «${lista.name}».`,
+      accion: {
+        nombre: "Deshacer",
+        hacer: () => {
+          l.guardar(lista);
+          setVista(lista.id);
+          setAviso(null);
+        },
+      },
+    });
+  };
+
   const tocar = (i: number) => {
     if (visibles[i].id === r.actual?.id) r.alternar();
     else r.tocar(visibles, i);
@@ -165,10 +245,11 @@ export default function Home() {
   atajo.current = (e) => {
     const en = e.target as HTMLElement;
     if (e.ctrlKey || e.metaKey || e.altKey || en.closest("input, select, textarea, [role=menu]")) return;
-    if (e.key === "/" && !panel && !editando) {
+    const ocupado = editando || agregando || (panel && panel !== "sonando");
+    if (e.key === "/" && !panel && !ocupado) {
       e.preventDefault();
       buscador.current?.focus();
-    } else if (!r.actual || editando || panel === "subir") return;
+    } else if (!r.actual || ocupado) return;
     else if (e.key === " " && !en.closest("button, a")) {
       e.preventDefault();
       r.alternar();
@@ -220,12 +301,12 @@ export default function Home() {
             />
           </label>
           <div className="ml-auto flex items-center gap-1">
-            {!demo && (
+            {!demo && !sinRed && (
               <button onClick={() => setPanel("subir")} className="boton-principal flex items-center gap-2 px-4 py-2 text-sm">
                 <Icono n="subir" c="w-4 h-4" /> Subir
               </button>
             )}
-            <button onClick={salir} aria-label="Salir" title="Salir" className="boton-icono">
+            <button onClick={salir} aria-label="Salir" title={d.ids.size ? "Salir y borrar las descargas" : "Salir"} className="boton-icono">
               <Icono n="salir" />
             </button>
           </div>
@@ -241,20 +322,55 @@ export default function Home() {
             </p>
           )}
 
-          <div className="mb-3 flex flex-wrap items-center gap-2 px-2">
-            <div className="flex rounded-lg bg-surface p-1 text-sm">
-              {[false, true].map((fav) => (
-                <button
-                  key={String(fav)}
-                  onClick={() => setSoloFavoritas(fav)}
-                  aria-pressed={soloFavoritas === fav}
-                  className={`rounded-md px-3 py-1.5 ${soloFavoritas === fav ? "bg-line font-medium" : "text-muted hover:text-white"}`}
-                >
-                  {fav ? "Favoritas" : "Todas"}
-                </button>
-              ))}
+          {sinRed && (
+            <p className="mx-2 mb-4 rounded-xl bg-card px-4 py-3 text-sm leading-relaxed">
+              Estás sin internet. Puedes escuchar lo que descargaste; lo demás volverá con la conexión.
+            </p>
+          )}
+
+          <nav aria-label="Listas" className="-mx-2 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-4 sm:px-6">
+            {[
+              ["todas", "Todas"],
+              ["favoritas", "Favoritas"],
+              ...(d.ids.size || vista === "descargadas" ? [["descargadas", "Descargadas"]] : []),
+              ...listas.map((x) => [x.id, x.name]),
+            ].map(([id, nombre]) => (
+              <button
+                key={id}
+                onClick={() => setVista(id)}
+                aria-pressed={vista === id}
+                className={`h-11 max-w-52 shrink-0 truncate rounded-full px-4 text-sm ${
+                  vista === id ? "bg-white font-medium text-bg" : "bg-surface text-muted hover:text-white"
+                }`}
+              >
+                {nombre}
+              </button>
+            ))}
+            {!sinRed && (
+              <button onClick={() => setPanel("nueva")} className="flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm text-accent">
+                <Icono n="agregar" c="w-4 h-4" /> Nueva lista
+              </button>
+            )}
+          </nav>
+
+          {abierta && (
+            <div className="mb-3 flex items-center px-2">
+              <h2 className="mr-2 min-w-0 truncate text-2xl font-bold">{abierta.name}</h2>
+              {!sinRed && (
+                <>
+                  <button onClick={() => setPanel("nombre")} aria-label="Cambiar nombre" title="Cambiar nombre" className="boton-icono">
+                    <Icono n="editar" />
+                  </button>
+                  <button onClick={() => borrarLista(abierta)} aria-label="Borrar lista" title="Borrar lista" className="boton-icono">
+                    <Icono n="basura" />
+                  </button>
+                </>
+              )}
             </div>
-            <select
+          )}
+
+          <div className="mb-3 flex flex-wrap items-center gap-2 px-2">
+            {!abierta && <select
               aria-label="Ordenar"
               value={orden}
               onChange={(e) => setOrden(e.target.value as Orden)}
@@ -263,7 +379,7 @@ export default function Home() {
               <option value="recientes">Más recientes</option>
               <option value="titulo">Por título</option>
               <option value="artista">Por artista</option>
-            </select>
+            </select>}
             <button
               onClick={() => r.mezclarTodo(visibles)}
               disabled={!visibles.length}
@@ -271,9 +387,20 @@ export default function Home() {
             >
               <Icono n="mezclar" c="w-5 h-5" /> Mezclar
             </button>
+            {d.sePuede && d.avance ? (
+              <button onClick={d.parar} className="flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm tabular-nums hover:bg-card">
+                <Icono n="cerrar" c="w-5 h-5" /> Descargando {d.avance.hechas + 1} de {d.avance.total}
+              </button>
+            ) : (
+              d.sePuede && !sinRed && vista !== "todas" && visibles.some((s) => !d.ids.has(s.id)) && (
+                <button onClick={() => d.descargar(visibles)} className="flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm hover:bg-card">
+                  <Icono n="descargar" c="w-5 h-5" /> Descargar
+                </button>
+              )
+            )}
 
-            {!demo && (
-              <div className="flex rounded-lg bg-surface p-1 text-sm sm:ml-auto" role="group" aria-label="Dónde suena">
+            {!demo && !sinRed && (
+              <div className="flex items-center gap-1 sm:ml-auto"><div className="flex rounded-lg bg-surface p-1 text-sm" role="group" aria-label="Dónde suena">
                 <button
                   onClick={() => r.cambiarSalida(false)}
                   aria-pressed={!r.enCasa}
@@ -285,7 +412,7 @@ export default function Home() {
                   onClick={() =>
                     casaLista
                       ? r.cambiarSalida(true)
-                      : avisar("El Google Home no está conectado. Enciende el programa «bridge» en la computadora de casa.")
+                      : avisar("El Google Home no está conectado. Enciende la computadora de casa.")
                   }
                   aria-pressed={r.enCasa}
                   className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 ${r.enCasa ? "bg-line font-medium" : "text-muted hover:text-white"}`}
@@ -293,6 +420,10 @@ export default function Home() {
                   <Icono n="casa" c="w-4 h-4" /> Google Home
                   <span className={`h-2 w-2 rounded-full ${casaLista ? "bg-emerald-400" : "bg-line ring-1 ring-muted"}`} />
                   <span className="sr-only">{casaLista ? "conectado" : "sin conexión"}</span>
+                </button>
+              </div>
+                <button onClick={() => setPanel("llegar")} aria-label="Música al llegar a casa" title="Música al llegar a casa" className="boton-icono">
+                  <Icono n="ajustes" />
                 </button>
               </div>
             )}
@@ -304,7 +435,13 @@ export default function Home() {
                 songs={visibles}
                 actual={r.actual}
                 sonando={r.sonando}
-                demo={demo}
+                demo={demo || sinRed}
+                descargadas={d.ids}
+                puedeDescargar={d.sePuede}
+                enLista={!!abierta}
+                onLista={setAgregando}
+                onSacar={(s) => abierta && l.guardar({ ...abierta, songs: abierta.songs.filter((x) => x !== s.id) })}
+                onDescarga={(s) => (d.ids.has(s.id) ? d.borrar(s) : d.descargar([s]))}
                 onTocar={tocar}
                 onFavorita={favorita}
                 onDespues={(s) => {
@@ -323,15 +460,19 @@ export default function Home() {
           ) : (
             <div className="px-4 py-20 text-center">
               <p className="font-medium">
-                {busqueda ? "No hay canciones con esa búsqueda." : soloFavoritas ? "Aún no tienes favoritas." : "Tu biblioteca está vacía."}
+                {busqueda ? "No hay canciones con esa búsqueda." : abierta ? "Esta lista está vacía." : vista === "favoritas" ? "Aún no tienes favoritas." : vista === "descargadas" ? "No tienes canciones descargadas." : "Tu biblioteca está vacía."}
               </p>
               <p className="mt-1 text-sm text-muted">
                 {busqueda ? (
                   <button onClick={() => setBusqueda("")} className="text-accent underline underline-offset-4">
                     Borrar la búsqueda
                   </button>
-                ) : soloFavoritas ? (
+                ) : abierta ? (
+                  "En el menú de una canción, elige «Agregar a una lista»."
+                ) : vista === "favoritas" ? (
                   "Toca el corazón de una canción para guardarla aquí."
+                ) : vista === "descargadas" ? (
+                  "En el menú de una canción, elige «Descargar» para escucharla sin internet."
                 ) : (
                   "Sube tus archivos de música para empezar."
                 )}
@@ -370,13 +511,22 @@ export default function Home() {
           onSubida={(song) => setSongs((l) => [...l.filter((s) => s.id !== song.id), song])}
         />
       )}
+      {panel === "llegar" && <AlLlegar listas={listas} conectado={casaLista} avisar={avisar} onCerrar={() => setPanel(null)} />}
+      {panel === "nueva" && <NombreLista onGuardar={(n) => setVista(l.crear(n))} onCerrar={() => setPanel(null)} />}
+      {panel === "nombre" && abierta && (
+        <NombreLista inicial={abierta.name} onGuardar={(name) => l.guardar({ ...abierta, name })} onCerrar={() => setPanel(null)} />
+      )}
+      {agregando && (
+        <AgregarALista song={agregando} listas={listas} onCambiar={l.guardar} onCrear={l.crear} onCerrar={() => setAgregando(null)} />
+      )}
       {editando && (
         <Editar
           song={editando}
           onCerrar={() => setEditando(null)}
-          onGuardar={async (cambios) => {
+          onGuardar={async (cambios, caratula) => {
             try {
               reemplazar(await api.editar(editando.id, cambios));
+              if (caratula) reemplazar(await api.caratula(editando.id, caratula));
               return true;
             } catch {
               avisar("No se pudieron guardar los cambios.");

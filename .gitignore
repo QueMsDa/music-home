@@ -18,3 +18,7 @@ out/
 npm-debug.log*
 .vercel
 bridge/logs/
+
+# Programa de casa: datos de la red local
+bridge/config.json
+bridge/registro.txt*
