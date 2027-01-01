@@ -9,11 +9,12 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        bg: "#0f0f0f",
-        surface: "#1a1a1a",
-        card: "#242424",
-        accent: "#1db954",
-        muted: "#6b7280",
+        bg: "#10151c",
+        surface: "#161d27",
+        card: "#202a37",
+        line: "#2b3747",
+        accent: "#ffb454",
+        muted: "#9aa8b8",
       },
     },
   },

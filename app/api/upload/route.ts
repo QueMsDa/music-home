@@ -73,7 +73,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         };
 
         const songs = (await redis.get<Song[]>("songs")) ?? [];
-        await redis.set("songs", [...songs, song]);
+        // Vercel puede repetir este aviso: no duplicar la canción.
+        if (!songs.some((s) => s.url === song.url)) {
+          await redis.set("songs", [...songs, song]);
+        }
       },
     });
 

@@ -29,6 +29,33 @@ export async function POST(request: Request) {
   return NextResponse.json({ ok: true });
 }
 
+// Cambia los datos editables de una canción; lo demás no se toca.
+export async function PATCH(request: Request) {
+  if (!claveValida(request.headers.get("x-api-key"))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await request.json();
+  const cambios: Partial<Song> = {};
+  for (const campo of ["title", "artist", "album"] as const) {
+    const valor = body[campo];
+    if (typeof valor === "string" && valor.trim()) cambios[campo] = valor.trim().slice(0, 200);
+  }
+  if (typeof body.favorite === "boolean") cambios.favorite = body.favorite;
+  for (const campo of ["duration", "size"] as const) {
+    const valor = body[campo];
+    if (typeof valor === "number" && Number.isFinite(valor) && valor > 0) cambios[campo] = valor;
+  }
+
+  const songs = (await redis.get<Song[]>("songs")) ?? [];
+  const actual = songs.find((s) => s.id === body.id);
+  if (!actual) return NextResponse.json({ error: "No existe" }, { status: 404 });
+
+  const song = { ...actual, ...cambios };
+  await redis.set("songs", songs.map((s) => (s.id === song.id ? song : s)));
+  return NextResponse.json(song);
+}
+
 export async function DELETE(request: Request) {
   const apiKey = request.headers.get("x-api-key");
   if (!claveValida(apiKey)) {

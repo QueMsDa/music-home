@@ -2,22 +2,110 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+}
+
 body {
-  background-color: #0f0f0f;
-  color: #ffffff;
+  background-color: #10151c;
+  color: #eef2f6;
+  overscroll-behavior: none;
 }
 
-::-webkit-scrollbar {
-  width: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #1a1a1a;
-}
-::-webkit-scrollbar-thumb {
-  background: #3f3f3f;
-  border-radius: 3px;
+button,
+a,
+select {
+  -webkit-tap-highlight-color: transparent;
 }
 
-input[type="range"] {
-  accent-color: #1db954;
+:focus-visible {
+  outline: 2px solid #ffb454;
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a4a5e transparent;
+}
+
+/* Barras de avance y volumen: --p es el porcentaje recorrido */
+.barra {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 20px;
+  background: transparent;
+  cursor: pointer;
+}
+.barra:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.barra::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #ffb454 var(--p, 0%), #3a4a5e var(--p, 0%));
+}
+.barra::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #ffb454 var(--p, 0%), #3a4a5e var(--p, 0%));
+}
+.barra::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #eef2f6;
+}
+.barra::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #eef2f6;
+}
+
+.ecualizador span {
+  display: block;
+  width: 3px;
+  height: 100%;
+  background: #ffb454;
+  transform-origin: bottom;
+  transform: scaleY(0.3);
+}
+.ecualizador.activo span {
+  animation: sube 0.9s ease-in-out infinite alternate;
+}
+.ecualizador span:nth-child(2) {
+  animation-delay: -0.5s !important;
+}
+.ecualizador span:nth-child(3) {
+  animation-delay: -0.25s !important;
+}
+@keyframes sube {
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@layer components {
+  .boton-icono {
+    @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:text-white disabled:opacity-40;
+  }
+  .boton-principal {
+    @apply rounded-lg bg-accent font-semibold text-bg transition-colors hover:bg-[#ffc67d] disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .campo {
+    @apply w-full rounded-lg border border-line bg-card px-3.5 py-2.5 text-base text-white placeholder:text-muted focus:border-accent focus:outline-none sm:text-sm;
+  }
 }

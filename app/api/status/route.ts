@@ -2,6 +2,9 @@ import { redis } from "@/lib/redis";
 import { NextResponse } from "next/server";
 import { claveValida } from "@/lib/auth";
 
+// Sin esto Next guarda la respuesta al compilar y el estado nunca cambia.
+export const dynamic = "force-dynamic";
+
 // Bridge calls POST every 10 s to signal it's alive
 export async function POST(request: Request) {
   const apiKey = request.headers.get("x-api-key");

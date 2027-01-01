@@ -7,6 +7,8 @@ export interface Song {
   contentType: string;
   size: number;
   uploadedAt: string;
+  duration?: number; // segundos
+  favorite?: boolean;
 }
 
 export interface Command {

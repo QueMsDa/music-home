@@ -24,7 +24,7 @@ export async function POST(request: Request) {
 // Bridge reads on startup to resume playback (only if saved < 30 min ago)
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  if (!claveValida(searchParams.get("key"))) {
+  if (!claveValida(request.headers.get("x-api-key") ?? searchParams.get("key"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const state = await redis.get<QueueState>("queue_state");
